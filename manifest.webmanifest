@@ -6,8 +6,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#faf7f2",
-  "theme_color": "#b4542a",
+  "background_color": "#FCF3E4",
+  "theme_color": "#451F08",
   "description": "برنامج براق يعمل دون إنترنت",
   "icons": [
     {"src":"./icon-192.png","sizes":"192x192","type":"image/png"},
