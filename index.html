@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>نظام حسابات توزيع الحلويات</title>
+<title>براق</title>
 <style>
 :root{--bg:#f4eee3;--card:#fffaf1;--tx:#302016;--mu:#806f5d;--bd:#e7dac5;--ac:#c19a52;--ok:#34734d;--bad:#b5473b;--shell:#26180f;--shell2:#382619;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
@@ -29,7 +29,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--bd);white-s
 </style>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#26180f"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="حسابات براق"><link rel="apple-touch-icon" href="./icon-180.png"></head>
 <body>
-<header>🍬 حسابات توزيع الحلويات</header>
+<header>🍬 براق</header>
 <nav id="nav"></nav>
 <main id="app"><div class="card mu">جارٍ التحميل…</div></main>
 <script src="./diagnostic.js"></script>
@@ -66,7 +66,7 @@ window.addEventListener('storage',e=>{if(e.key===STORE_KEY){try{const data=JSON.
 
 
 const add=async(c,o)=>{const id='d'+Date.now()+Math.random().toString(36).slice(2,5);await db.collection(c).doc(id).set(o);return id};
-function exportBackup(){try{const payload={app:'حسابات توزيع الحلويات',version:1,exportedAt:new Date().toISOString(),data:S};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='نسخة-احتياطية-حسابات-براق-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('تم تنزيل النسخة الاحتياطية');}catch(e){toast('تعذر إنشاء النسخة الاحتياطية: '+e.message,true)}}
+function exportBackup(){try{const payload={app:'براق',version:1,exportedAt:new Date().toISOString(),data:S};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='نسخة-احتياطية-حسابات-براق-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('تم تنزيل النسخة الاحتياطية');}catch(e){toast('تعذر إنشاء النسخة الاحتياطية: '+e.message,true)}}
 function importBackup(input){const file=input.files&&input.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const obj=JSON.parse(reader.result),data=obj.data||obj;if(!data||!COLS.some(c=>Array.isArray(data[c])))throw new Error('ملف النسخة غير صحيح');if(!confirm('سيتم استبدال البيانات الحالية بالبيانات الموجودة في النسخة. هل تريد المتابعة؟')){input.value='';return;}COLS.forEach(c=>S[c]=Array.isArray(data[c])?data[c]:[]);persist();COLS.forEach(c=>(listeners[c]||[]).forEach(fn=>fn(snapshot(c))));render();toast('تم استيراد النسخة الاحتياطية');}catch(e){toast('فشل الاستيراد: '+e.message,true)}input.value='';};reader.readAsText(file);}
 const used=(c,id)=>c==='customers'?S.invoices.some(i=>i.cid===id)||S.payments.some(p=>p.cid===id):c==='items'?S.invoices.some(i=>(i.lines||[]).some(l=>l.i===id))||S.stockin.some(x=>x.iid===id):c==='raws'?S.rawmoves.some(m=>m.rid===id)||S.items.some(i=>(i.rec||[]).some(x=>x.r===id)):false;
 let pend=null;const del=(c,id)=>{if(used(c,id))return toast('لا يمكن الحذف: عليه حركات أو فواتير مسجلة');if(pend===c+id){pend=null;(c==='stockin'&&S.rawmoves.filter(m=>m.ref===id).forEach(m=>db.collection('rawmoves').doc(m.id).delete()),db.collection(c).doc(id).delete()).then(()=>toast('تم الحذف')).catch(e=>toast('تعذر الحذف: '+(e&&e.message||e)))}else{pend=c+id;toast('اضغط حذف مرة تانية للتأكيد');setTimeout(()=>pend=null,4000)}};
