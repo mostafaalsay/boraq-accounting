@@ -39,11 +39,12 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=x=>(+x||0).toLocaleString('en',{maximumFractionDigits:2});
 const v=id=>$('#'+id).value;
-const today=()=>new Date().toISOString().slice(0,10);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>iso(new Date());
 const COLS=['customers','items','invoices','payments','stockin','raws','rawmoves'];
 let tt;const toast=(m,bad)=>{let e=$('#toast');if(!e){e=document.createElement('div');e.id='toast';e.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:10px;z-index:99;max-width:90%;text-align:center';document.body.appendChild(e)}e.style.display='block';e.textContent=m;clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',4500)};
 window.alert=m=>toast(m);
-const TABS=[['dash','لوحة المتابعة'],['inv','فاتورة بيع / مرتجع'],['cus','العملاء'],['itm','الأصناف'],['pay','التحصيل'],['stk','الإنتاج والمتبقي'],['raw','الخامات'],['rep','تقرير اليوم'],['backup','نسخ احتياطي']];
+const TABS=[['dash','لوحة المتابعة'],['inv','فاتورة بيع / مرتجع'],['cus','العملاء'],['itm','الأصناف'],['pay','التحصيل'],['stk','الإنتاج والمتبقي'],['raw','الخامات'],['buy','المشتريات'],['rep','التقارير'],['backup','نسخ احتياطي']];
 let H={cid:'',type:'sale',date:today(),paid:0},S={},db=null,ro=true,tab='dash',draft=[{}],ready=false;
 COLS.forEach(c=>S[c]=[]);
 
@@ -68,7 +69,8 @@ window.addEventListener('storage',e=>{if(e.key===STORE_KEY){try{const data=JSON.
 const add=async(c,o)=>{const id='d'+Date.now()+Math.random().toString(36).slice(2,5);await db.collection(c).doc(id).set(o);return id};
 function exportBackup(){try{const payload={app:'حسابات توزيع الحلويات',version:1,exportedAt:new Date().toISOString(),data:S};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='نسخة-احتياطية-حسابات-براق-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('تم تنزيل النسخة الاحتياطية');}catch(e){toast('تعذر إنشاء النسخة الاحتياطية: '+e.message,true)}}
 function importBackup(input){const file=input.files&&input.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const obj=JSON.parse(reader.result),data=obj.data||obj;if(!data||!COLS.some(c=>Array.isArray(data[c])))throw new Error('ملف النسخة غير صحيح');if(!confirm('سيتم استبدال البيانات الحالية بالبيانات الموجودة في النسخة. هل تريد المتابعة؟')){input.value='';return;}COLS.forEach(c=>S[c]=Array.isArray(data[c])?data[c]:[]);persist();COLS.forEach(c=>(listeners[c]||[]).forEach(fn=>fn(snapshot(c))));render();toast('تم استيراد النسخة الاحتياطية');}catch(e){toast('فشل الاستيراد: '+e.message,true)}input.value='';};reader.readAsText(file);}
-let pend=null;const del=(c,id)=>{if(pend===c+id){pend=null;(c==='stockin'&&S.rawmoves.filter(m=>m.ref===id).forEach(m=>db.collection('rawmoves').doc(m.id).delete()),db.collection(c).doc(id).delete()).then(()=>toast('تم الحذف')).catch(e=>toast('تعذر الحذف: '+(e&&e.message||e)))}else{pend=c+id;toast('اضغط حذف مرة تانية للتأكيد');setTimeout(()=>pend=null,4000)}};
+const used=(c,id)=>c==='customers'?S.invoices.some(i=>i.cid===id)||S.payments.some(p=>p.cid===id):c==='items'?S.invoices.some(i=>(i.lines||[]).some(l=>l.i===id))||S.stockin.some(x=>x.iid===id):c==='raws'?S.rawmoves.some(m=>m.rid===id)||S.items.some(i=>(i.rec||[]).some(x=>x.r===id)):false;
+let pend=null;const del=(c,id)=>{if(used(c,id))return toast('لا يمكن الحذف: عليه حركات أو فواتير مسجلة');if(pend===c+id){pend=null;(c==='stockin'&&S.rawmoves.filter(m=>m.ref===id).forEach(m=>db.collection('rawmoves').doc(m.id).delete()),db.collection(c).doc(id).delete()).then(()=>toast('تم الحذف')).catch(e=>toast('تعذر الحذف: '+(e&&e.message||e)))}else{pend=c+id;toast('اضغط حذف مرة تانية للتأكيد');setTimeout(()=>pend=null,4000)}};
 const byId=(c,id)=>S[c].find(x=>x.id===id)||{};
 const sg=i=>i.type==='return'?-1:1;
 const bal=cid=>S.invoices.filter(i=>i.cid===cid).reduce((a,i)=>a+sg(i)*(i.total-(i.paid||0)),0)-S.payments.filter(p=>p.cid===cid).reduce((a,p)=>a+p.amt,0);
@@ -79,7 +81,7 @@ const go=t=>{tab=t;render()};
 function render(){
   if(!db)return;
   $('#nav').innerHTML=TABS.map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
-  $('#app').innerHTML=({dash,inv,cus,itm,pay,stk,raw,rep,backup})[tab]();
+  $('#app').innerHTML=({dash,inv,cus,itm,pay,stk,raw,buy,rep,backup})[tab]();
   if(ro){document.querySelectorAll('#app .card').forEach(c=>{if(c.querySelector('input,select'))c.remove()});document.querySelectorAll('#app .x').forEach(b=>b.remove())}
 }
 
@@ -110,7 +112,7 @@ function inv(){
   <input type="number" placeholder="الكمية" value="${l.q||''}" oninput="draft[${k}].q=this.value;sum()">
   <input type="number" placeholder="السعر" value="${l.p||''}" oninput="draft[${k}].p=this.value;sum()">
   <button class="x" onclick="draft.splice(${k},1);if(!draft.length)draft=[{}];render()">✕</button></div>`).join('');
-  const list=S.invoices.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,30).map(i=>`<tr><td>${esc(i.date)}</td><td>${i.type==='return'?'مرتجع':'بيع'}</td><td>${esc(byId('customers',i.cid).name)}</td><td>${n(i.total)}</td><td>${n(i.paid)}</td><td><button class="x" onclick="del('invoices','${i.id}')">حذف</button></td></tr>`).join('');
+  const list=S.invoices.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,30).map(i=>`<tr><td>${esc(i.date)}</td><td>${i.type==='return'?'مرتجع':'بيع'}</td><td>${esc(byId('customers',i.cid).name)}</td><td>${n(i.total)}</td><td>${n(i.paid)}</td><td><a target="_blank" rel="noopener" style="color:var(--ok)" href="${waInv(i)}">واتساب</a> <button class="x" onclick="del('invoices','${i.id}')">حذف</button></td></tr>`).join('');
   return `<div class="card"><h3>فاتورة جديدة</h3><div class="row">
   <div><label>العميل</label><select id="icu" onchange="H.cid=this.value">${opts('customers',H.cid)}</select></div>
   <div><label>النوع</label><select id="ity" onchange="H.type=this.value"><option value="sale"${H.type==='sale'?' selected':''}>بيع</option><option value="return"${H.type==='return'?' selected':''}>مرتجع</option></select></div>
@@ -127,7 +129,7 @@ async function saveInv(){
   const cid=v('icu'),lines=draft.filter(l=>l.i&&+l.q>0).map(l=>({i:l.i,q:+l.q,p:+l.p||0,c:byId('items',l.i).cost||0}));
   if(!cid||!lines.length)return alert('اختر العميل وأضف صنفًا واحدًا على الأقل');
   const type=v('ity');
-  if(type==='sale'){const bad=lines.find(l=>stock(l.i)<l.q);if(bad)toast('تنبيه: الكمية أكبر من رصيد المخزون لصنف '+byId('items',bad.i).name+' (اتسجلت الفاتورة)')}
+  if(type==='sale'){const need={};lines.forEach(l=>need[l.i]=(need[l.i]||0)+l.q);const short=Object.keys(need).filter(k=>stock(k)<need[k]).map(k=>byId('items',k).name+' (الرصيد '+n(stock(k))+')');if(short.length&&!confirm('الكمية أكبر من رصيد المخزون: '+short.join('، ')+'\nتحفظ الفاتورة برضه؟'))return}
   try{await add('invoices',{cid,type,date:v('idt')||today(),lines,total:lines.reduce((a,l)=>a+l.q*l.p,0),paid:+v('ipd')||0})}catch(e){return alert('تعذر الحفظ: '+(e&&e.message||e)+'\nتأكد إنك فاتح الصفحة من حساب المالك.')}
   draft=[{}];H.cid='';H.paid=0;render();toast('تم حفظ الفاتورة');
 }
@@ -174,18 +176,24 @@ function raw(){
   <div class="card"><h3>سجل الحركات</h3><div class="tw"><table><tr><th>التاريخ</th><th>الخامة</th><th>النوع</th><th>الكمية</th><th>التكلفة</th><th>ملاحظة</th><th></th></tr>${log||'<tr><td colspan=7 class="mu">لا توجد حركات</td></tr>'}</table></div></div>`}
 async function saveR(){if(!v('rn').trim())return alert('اكتب اسم الخامة');try{await add('raws',{name:v('rn').trim(),unit:v('ru'),min:+v('rm')||0});render();toast('تم الحفظ')}catch(e){toast('تعذر الحفظ: '+(e&&e.message||e))}}
 async function saveRM(){const rid=v('rid'),qty=+v('rq'),type=v('rt');if(!rid||!(qty>0))return alert('اختر الخامة وأدخل الكمية');const cur=S.rawmoves.filter(m=>m.rid===rid).reduce((a,m)=>a+(m.type==='in'?m.qty:-m.qty),0);try{await add('rawmoves',{rid,type,qty,cost:type==='in'?(+v('rc')||0):0,date:v('rd')||today(),note:v('rs')});render();toast(type==='out'&&qty>cur?'تم الحفظ، لكن الكمية أكبر من الرصيد':'تم الحفظ')}catch(e){toast('تعذر الحفظ: '+(e&&e.message||e))}}
-let R={date:today()};
+let R={date:today(),p:'day'};
+// الأسبوع من السبت للجمعة
+const weekStart=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+1)%7);return iso(x)};
+function range(d){if(R.p==='week'){const a=weekStart(d),x=new Date(a+'T12:00:00');x.setDate(x.getDate()+6);return[a,iso(x)]}if(R.p==='month')return[d.slice(0,7)+'-01',d.slice(0,7)+'-31'];return[d,d]}
+const within=d=>{const[a,b]=range(R.date);return x=>x.date>=a&&x.date<=b};
+const title=()=>{const[a,b]=range(R.date);return R.p==='day'?'تقرير يوم '+a:R.p==='week'?'تقرير الأسبوع من '+a+' إلى '+b:'تقرير شهر '+a.slice(0,7)};
 function repData(d){
-  const I=S.invoices.filter(i=>i.date===d),P=S.payments.filter(p=>p.date===d);
+  const inR=within(),I=S.invoices.filter(inR),P=S.payments.filter(inR);
+  const bought=S.rawmoves.filter(m=>m.type==='in'&&inR(m)).reduce((a,m)=>a+(m.cost||0),0);
   const sales=I.reduce((a,i)=>a+sg(i)*i.total,0),profit=I.reduce((a,i)=>a+sg(i)*(i.lines||[]).reduce((b,l)=>b+l.q*(l.p-l.c),0),0),paidI=I.reduce((a,i)=>a+sg(i)*(i.paid||0),0),pay=P.reduce((a,p)=>a+p.amt,0);
   const items={};I.forEach(i=>(i.lines||[]).forEach(l=>{const o=items[l.i]||(items[l.i]={q:0,a:0});o.q+=sg(i)*l.q;o.a+=sg(i)*l.q*l.p}));
   const cus={};I.forEach(i=>{const o=cus[i.cid]||(cus[i.cid]={t:0,p:0,c:0});o.t+=sg(i)*i.total;o.p+=sg(i)*(i.paid||0)});
   P.forEach(p=>{const o=cus[p.cid]||(cus[p.cid]={t:0,p:0,c:0});o.c+=p.amt});
   const debt=S.customers.reduce((a,c)=>a+Math.max(0,bal(c.id)),0);
-  const rc=S.rawmoves.filter(m=>m.date===d&&m.type==='out').reduce((a,m)=>a+m.qty*rprice(m.rid),0);return {sales,profit,coll:paidI+pay,cred:sales-paidI,items,cus,debt,rc};
+  const rc=S.rawmoves.filter(m=>m.type==='out'&&inR(m)).reduce((a,m)=>a+m.qty*rprice(m.rid),0);return {sales,profit,coll:paidI+pay,cred:sales-paidI,items,cus,debt,rc,bought};
 }
 function repText(d){
-  const r=repData(d),L=['📋 تقرير يوم '+d,'','المبيعات: '+n(r.sales),'المحصّل: '+n(r.coll),'الأجل: '+n(r.cred),'الربح: '+n(r.profit),'تكلفة خامات الإنتاج: '+n(r.rc),'','توزيع اليوم:'];
+  const r=repData(d),L=['📋 '+title(),'','المبيعات: '+n(r.sales),'المحصّل: '+n(r.coll),'الأجل: '+n(r.cred),'الربح: '+n(r.profit),'تكلفة خامات الإنتاج: '+n(r.rc),'مشتريات الخامات: '+n(r.bought),'','التوزيع:'];
   Object.entries(r.items).forEach(([k,o])=>L.push('• '+byId('items',k).name+': '+n(o.q)+' ('+n(o.a)+')'));
   L.push('','العملاء:');
   Object.entries(r.cus).forEach(([k,o])=>L.push('• '+byId('customers',k).name+': '+n(o.t)+' | مدفوع '+n(o.p)+(o.c?' | تحصيل '+n(o.c):'')+' | أجل '+n(o.t-o.p)));
@@ -194,12 +202,12 @@ function repText(d){
 }
 function rep(){
   const d=R.date,r=repData(d),txt=repText(d);
-  return `<div class="card noprint"><div class="row"><div><label>التاريخ</label><input type="date" id="rdt" value="${esc(d)}" onchange="R.date=this.value;render()"></div></div>
+  return `<div class="card noprint"><div class="row"><div><label>الفترة</label><select onchange="R.p=this.value;render()">${[['day','يومي'],['week','أسبوعي'],['month','شهري']].map(([k,l])=>`<option value="${k}"${R.p===k?' selected':''}>${l}</option>`).join('')}</select></div><div><label>التاريخ</label><input type="date" id="rdt" value="${esc(d)}" onchange="R.date=this.value;render()"></div></div>
   <a class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">إرسال واتساب</a>
-  <button class="btn g" onclick="copyRep()">نسخ النص</button> <button class="btn g" onclick="window.print()">طباعة</button></div>
-  <h3 style="padding:0 4px">تقرير يوم ${esc(d)}</h3>
-  <div class="grid"><div class="card kpi"><b>${n(r.sales)}</b><span>المبيعات</span></div><div class="card kpi"><b class="ok">${n(r.coll)}</b><span>المحصّل</span></div><div class="card kpi"><b class="bad">${n(r.cred)}</b><span>الأجل</span></div><div class="card kpi"><b>${n(r.profit)}</b><span>الربح</span></div><div class="card kpi"><b>${n(r.rc)}</b><span>تكلفة خامات الإنتاج</span></div></div>
-  <div class="card"><h3>توزيع اليوم</h3><div class="tw"><table><tr><th>الصنف</th><th>الكمية</th><th>القيمة</th></tr>${Object.entries(r.items).map(([k,o])=>`<tr><td>${esc(byId('items',k).name)}</td><td>${n(o.q)}</td><td>${n(o.a)}</td></tr>`).join('')||'<tr><td colspan=3 class="mu">لا توجد مبيعات في هذا اليوم</td></tr>'}</table></div></div>
+  <button class="btn g" onclick="copyRep()">نسخ النص</button> <button class="btn g" onclick="window.print()">طباعة</button> <button class="btn g" onclick="exportCSV()">تصدير Excel</button></div>
+  <h3 style="padding:0 4px">${esc(title())}</h3>
+  <div class="grid"><div class="card kpi"><b>${n(r.sales)}</b><span>المبيعات</span></div><div class="card kpi"><b class="ok">${n(r.coll)}</b><span>المحصّل</span></div><div class="card kpi"><b class="bad">${n(r.cred)}</b><span>الأجل</span></div><div class="card kpi"><b>${n(r.profit)}</b><span>الربح</span></div><div class="card kpi"><b>${n(r.rc)}</b><span>تكلفة خامات الإنتاج</span></div><div class="card kpi"><b>${n(r.bought)}</b><span>مشتريات الخامات</span></div></div>
+  <div class="card"><h3>التوزيع</h3><div class="tw"><table><tr><th>الصنف</th><th>الكمية</th><th>القيمة</th></tr>${Object.entries(r.items).map(([k,o])=>`<tr><td>${esc(byId('items',k).name)}</td><td>${n(o.q)}</td><td>${n(o.a)}</td></tr>`).join('')||'<tr><td colspan=3 class="mu">لا توجد مبيعات في هذه الفترة</td></tr>'}</table></div></div>
   <div class="card"><h3>العملاء</h3><div class="tw"><table><tr><th>الماركت</th><th>المبيعات</th><th>مدفوع</th><th>تحصيل</th><th>أجل</th></tr>${Object.entries(r.cus).map(([k,o])=>`<tr><td>${esc(byId('customers',k).name)}</td><td>${n(o.t)}</td><td>${n(o.p)}</td><td>${n(o.c)}</td><td class="${o.t-o.p>0?'bad':''}">${n(o.t-o.p)}</td></tr>`).join('')||'<tr><td colspan=5 class="mu">لا توجد حركة</td></tr>'}</table></div>
   <p>إجمالي مديونيات الماركتس حتى الآن: <b class="bad">${n(r.debt)}</b></p></div>`}
 function backup(){return `<div class="card"><h3>النسخ الاحتياطي واستعادة البيانات</h3><p>بيانات البرنامج محفوظة على الجهاز الحالي وتعمل دون إنترنت. نزّل نسخة احتياطية بانتظام واحتفظ بها في مكان آمن.</p><button class="btn" onclick="exportBackup()">تنزيل نسخة احتياطية</button><div style="margin-top:14px"><label>استعادة نسخة احتياطية (سيتم استبدال البيانات الحالية)</label><input type="file" accept="application/json,.json" onchange="importBackup(this)"></div></div><div class="card"><h3>استخدامه على الآيفون والكمبيوتر</h3><p>بعد نشر التطبيق على رابط HTTPS، افتحه في Safari على الآيفون ثم مشاركة ← إضافة إلى الشاشة الرئيسية. على الكمبيوتر افتح الرابط في Chrome أو Edge واستخدم خيار التثبيت.</p><p class="bad">مهم: البيانات المحلية على الآيفون لا تنتقل تلقائيًا إلى الكمبيوتر. يلزم إعداد مزامنة سحابية آمنة في خطوة منفصلة. استخدم النسخ الاحتياطي والاستعادة لنقل البيانات مؤقتًا بين الجهازين.</p></div>`}
@@ -216,6 +224,24 @@ function recipeCard(){
 async function saveRC(ap){const it=byId('items',RC.iid);if(!it.name)return;const rec=RC.rows.filter(x=>x.r&&+x.q>0).map(x=>({r:x.r,q:+x.q}));const o=Object.assign({},it,{rec});delete o.id;if(ap)o.cost=+rcost(rec).toFixed(2);try{await db.collection('items').doc(it.id).set(o);toast('تم الحفظ')}catch(e){toast('تعذر الحفظ: '+(e&&e.message||e))}}
 
 // ابدأ تحميل البيانات والرسم بعد تهيئة كل الدوال والمتغيرات.
+const waNum=p=>{let d=String(p||'').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g,'').replace(/^00/,'');return /^01\d{9}$/.test(d)?'2'+d:d};
+function waInv(i){const c=byId('customers',i.cid),L=['🍬 براق',(i.type==='return'?'فاتورة مرتجع':'فاتورة بيع')+' بتاريخ '+i.date,'العميل: '+(c.name||''),''];(i.lines||[]).forEach(l=>L.push('• '+(byId('items',l.i).name||'')+': '+n(l.q)+' × '+n(l.p)+' = '+n(l.q*l.p)));L.push('','الإجمالي: '+n(i.total),'المدفوع: '+n(i.paid),'رصيد الحساب الحالي: '+n(bal(i.cid)));return 'https://wa.me/'+waNum(c.phone)+'?text='+encodeURIComponent(L.join('\n'))}
+let B={date:today(),sup:'',rows:[{}]};
+function purchases(){const g={};S.rawmoves.filter(m=>m.type==='in').forEach(m=>{const k=m.pid||m.id,o=g[k]||(g[k]={k,date:m.date,sup:m.note||'',total:0,lines:[]});o.total+=m.cost||0;o.lines.push(m)});return Object.values(g).sort((a,b)=>a.date<b.date?1:-1)}
+const buyText=o=>['🧾 فاتورة مشتريات '+o.date,'المورد: '+(o.sup||'-'),''].concat(o.lines.map(m=>'• '+(byId('raws',m.rid).name||'')+': '+n(m.qty)+' '+(byId('raws',m.rid).unit||'')+' = '+n(m.cost)),['','الإجمالي: '+n(o.total)]).join('\n');
+function buy(){const P=purchases(),W={};P.forEach(o=>{const k=weekStart(o.date),w=W[k]||(W[k]={c:0,t:0});w.c++;w.t+=o.total});
+  const rows=B.rows.map((x,k)=>`<div class="row"><select onchange="B.rows[${k}].r=this.value">${opts('raws',x.r)}</select><input type="number" placeholder="الكمية" value="${x.q||''}" oninput="B.rows[${k}].q=this.value"><input type="number" placeholder="إجمالي السعر" value="${x.c||''}" oninput="B.rows[${k}].c=this.value"><button class="x" onclick="B.rows.splice(${k},1);if(!B.rows.length)B.rows=[{}];render()">✕</button></div>`).join('');
+  return `<div class="card"><h3>فاتورة مشتريات</h3><p class="mu">لو الخامة مش في القائمة، ضيفها الأول من تبويب الخامات.</p><div class="row"><input type="date" value="${B.date}" onchange="B.date=this.value"><input placeholder="المورد" value="${esc(B.sup)}" oninput="B.sup=this.value"></div>${rows}<button class="btn g" onclick="B.rows.push({});render()">+ سطر</button> <button class="btn" onclick="saveB()">حفظ الفاتورة</button></div>
+  <div class="card"><h3>التجميع الأسبوعي (السبت - الجمعة)</h3><div class="tw"><table><tr><th>أسبوع يبدأ</th><th>عدد الفواتير</th><th>الإجمالي</th></tr>${Object.keys(W).sort().reverse().map(k=>`<tr><td>${k}</td><td>${W[k].c}</td><td>${n(W[k].t)}</td></tr>`).join('')||'<tr><td colspan=3 class="mu">لا توجد مشتريات</td></tr>'}</table></div></div>
+  <div class="card"><h3>فواتير المشتريات</h3><div class="tw"><table><tr><th>التاريخ</th><th>المورد</th><th>الأصناف</th><th>الإجمالي</th><th></th></tr>${P.slice(0,40).map(o=>`<tr><td>${esc(o.date)}</td><td>${esc(o.sup)}</td><td>${esc(o.lines.map(m=>byId('raws',m.rid).name).join('، '))}</td><td>${n(o.total)}</td><td><a target="_blank" rel="noopener" style="color:var(--ok)" href="https://wa.me/?text=${encodeURIComponent(buyText(o))}">واتساب</a></td></tr>`).join('')}</table></div></div>`}
+async function saveB(){const L=B.rows.filter(x=>x.r&&+x.q>0);if(!L.length||L.length<B.rows.filter(x=>x.r||x.q||x.c).length)return alert('أكمل الخامة والكمية في كل سطر');const pid='p'+Date.now();for(const x of L)await add('rawmoves',{rid:x.r,type:'in',qty:+x.q,cost:+x.c||0,date:B.date||today(),note:B.sup,pid});B={date:today(),sup:'',rows:[{}]};render();toast('تم حفظ فاتورة المشتريات')}
+function exportCSV(){const inR=within(),q=x=>{let t=String(x==null?'':x);if(/^[=+@\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'},R2=[[title()],[],['المبيعات والمرتجعات'],['التاريخ','النوع','العميل','الصنف','الكمية','السعر','القيمة']];
+  S.invoices.filter(inR).forEach(i=>(i.lines||[]).forEach(l=>R2.push([i.date,i.type==='return'?'مرتجع':'بيع',byId('customers',i.cid).name,byId('items',l.i).name,l.q,l.p,sg(i)*l.q*l.p])));
+  R2.push([],['المدفوع مع الفواتير'],['التاريخ','العميل','المبلغ']);S.invoices.filter(inR).filter(i=>i.paid).forEach(i=>R2.push([i.date,byId('customers',i.cid).name,sg(i)*i.paid]));
+  R2.push([],['التحصيلات'],['التاريخ','العميل','المبلغ','الطريقة']);S.payments.filter(inR).forEach(p=>R2.push([p.date,byId('customers',p.cid).name,p.amt,p.method]));
+  R2.push([],['المشتريات'],['التاريخ','الخامة','الكمية','التكلفة','المورد']);S.rawmoves.filter(m=>m.type==='in'&&inR(m)).forEach(m=>R2.push([m.date,byId('raws',m.rid).name,m.qty,m.cost,m.note]));
+  const url=URL.createObjectURL(new Blob(['\ufeff'+R2.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=title()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+
 COLS.forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>Object.assign({id:d.id},d.data()));ready=true;if(!document.activeElement||!document.activeElement.matches('input,select'))render();}));
 ro=false;ready=true;render();
 </script>
