@@ -61,9 +61,9 @@ db={collection(c){return {
 };}};
 try{const saved=localStorage.getItem(STORE_KEY);if(saved){const data=JSON.parse(saved);COLS.forEach(c=>S[c]=Array.isArray(data[c])?data[c]:[]);}}
 catch(e){$('#app').innerHTML='<div class="card bad">تعذر قراءة البيانات المحلية. استورد نسخة احتياطية سليمة.</div>';}
-COLS.forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>Object.assign({id:d.id},d.data()));ready=true;if(!document.activeElement||!document.activeElement.matches('input,select'))render();}));
+
 window.addEventListener('storage',e=>{if(e.key===STORE_KEY){try{const data=JSON.parse(e.newValue||'{}');COLS.forEach(c=>S[c]=Array.isArray(data[c])?data[c]:[]);COLS.forEach(c=>(listeners[c]||[]).forEach(fn=>fn(snapshot(c))));render();}catch(_){}}});
-ro=false;ready=true;render();
+
 
 const add=async(c,o)=>{const id='d'+Date.now()+Math.random().toString(36).slice(2,5);await db.collection(c).doc(id).set(o);return id};
 function exportBackup(){try{const payload={app:'حسابات توزيع الحلويات',version:1,exportedAt:new Date().toISOString(),data:S};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='نسخة-احتياطية-حسابات-براق-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('تم تنزيل النسخة الاحتياطية');}catch(e){toast('تعذر إنشاء النسخة الاحتياطية: '+e.message,true)}}
@@ -214,6 +214,10 @@ function recipeCard(){
   const rows=RC.rows.map((x,k)=>`<div class="row"><select onchange="RC.rows[${k}].r=this.value;render()">${opts('raws',x.r)}</select><input type="number" placeholder="الكمية لكل وحدة" value="${x.q||''}" oninput="RC.rows[${k}].q=this.value"><button class="x" onclick="RC.rows.splice(${k},1);if(!RC.rows.length)RC.rows=[{}];render()">✕</button></div>`).join('');
   return `<div class="card"><h3>وصفة الصنف (الخامات لكل وحدة)</h3><div class="row"><select onchange="rcSel(this.value)">${opts('items',RC.iid)}</select></div>${RC.iid?rows+`<button class="btn g" onclick="RC.rows.push({});render()">+ خامة</button><p>تكلفة الوحدة من الخامات: <b>${n(rcost(RC.rows))}</b></p><button class="btn" onclick="saveRC(false)">حفظ الوصفة</button> <button class="btn g" onclick="saveRC(true)">حفظ واعتماد التكلفة</button>`:'<p class="mu">اختر صنفًا</p>'}</div>`}
 async function saveRC(ap){const it=byId('items',RC.iid);if(!it.name)return;const rec=RC.rows.filter(x=>x.r&&+x.q>0).map(x=>({r:x.r,q:+x.q}));const o=Object.assign({},it,{rec});delete o.id;if(ap)o.cost=+rcost(rec).toFixed(2);try{await db.collection('items').doc(it.id).set(o);toast('تم الحفظ')}catch(e){toast('تعذر الحفظ: '+(e&&e.message||e))}}
+
+// ابدأ تحميل البيانات والرسم بعد تهيئة كل الدوال والمتغيرات.
+COLS.forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>Object.assign({id:d.id},d.data()));ready=true;if(!document.activeElement||!document.activeElement.matches('input,select'))render();}));
+ro=false;ready=true;render();
 </script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}</script></body>
 </html>
