@@ -1,4 +1,4 @@
-const CACHE = "boraq-accounting-v5";
+const CACHE = "boraq-accounting-v6";
 const FILES = ["./", "./index.html", "./manifest.webmanifest"];
 
 self.addEventListener("install", event => {
